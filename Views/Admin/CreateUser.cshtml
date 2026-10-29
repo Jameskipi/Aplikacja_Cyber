@@ -1,0 +1,109 @@
+﻿@model Aplikacja_Cyber.ViewModels.CreateUserViewModel
+
+@{
+    ViewData["Title"] = "Dodaj użytkownika";
+}
+
+<div class="container mt-4">
+    <div class="row justify-content-center">
+        <div class="col-md-7">
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb">
+                    <li class="breadcrumb-item"><a asp-action="Index">Panel Administratora</a></li>
+                    <li class="breadcrumb-item active" aria-current="page">Nowy użytkownik</li>
+                </ol>
+            </nav>
+
+            <div class="card shadow-sm">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0">Tworzenie konta użytkownika</h5>
+                </div>
+                <div class="card-body">
+                    <form asp-action="CreateUser" method="post">
+                        <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
+
+                        <!-- Login -->
+                        <div class="mb-3">
+                            <label asp-for="Username" class="form-label fw-bold"></label>
+                            <input asp-for="Username" class="form-control" autocomplete="off" placeholder="Wprowadź login" />
+                            <span asp-validation-for="Username" class="text-danger"></span>
+                        </div>
+
+                        <!-- Rola (RBAC) -->
+                        <div class="mb-3">
+                            <label asp-for="RoleId" class="form-label fw-bold"></label>
+                            <select asp-for="RoleId" class="form-select" asp-items="ViewBag.Roles">
+                                <option value="">-- Wybierz rolę --</option>
+                            </select>
+                            <span asp-validation-for="RoleId" class="text-danger"></span>
+                        </div>
+
+                        <hr />
+
+                        <!-- Wybór trybu hasła -->
+                        <div class="mb-3">
+                            <div class="form-check form-switch">
+                                <input asp-for="GenerateOtp" class="form-check-input" type="checkbox" id="otpSwitch" onchange="togglePasswordFields()" />
+                                <label asp-for="GenerateOtp" class="form-check-label fw-bold">
+                                    Generuj hasło jednorazowe OTP (ważne 8h)
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Własne hasło zgodne z polityką NIST -->
+                        <div id="customPasswordFields" style="display: none;" class="p-3 bg-light border rounded mb-3">
+                            <div class="alert alert-info py-2 mb-3">
+                                <small>
+                                    <strong>Polityka haseł:</strong>
+                                    <ul class="mb-0 ps-3">
+                                        <li>Minimum 16 znaków</li>
+                                        <li>Co najmniej 8 różnych (unikalnych) znaków</li>
+                                        <li>Brak na liście haseł zakazanych oraz brak loginu w haśle</li>
+                                    </ul>
+                                </small>
+                            </div>
+
+                            <div class="mb-3">
+                                <label asp-for="CustomPassword" class="form-label fw-bold"></label>
+                                <input asp-for="CustomPassword" class="form-control" type="password" autocomplete="new-password" />
+                                <span asp-validation-for="CustomPassword" class="text-danger"></span>
+                            </div>
+
+                            <div class="mb-3">
+                                <label asp-for="ConfirmCustomPassword" class="form-label fw-bold"></label>
+                                <input asp-for="ConfirmCustomPassword" class="form-control" type="password" autocomplete="new-password" />
+                                <span asp-validation-for="ConfirmCustomPassword" class="text-danger"></span>
+                            </div>
+                        </div>
+
+                        <!-- Wymuszenie zmiany -->
+                        <div class="mb-3">
+                            <div class="form-check">
+                                <input asp-for="MustChangePassword" class="form-check-input" />
+                                <label asp-for="MustChangePassword" class="form-check-label">
+                                    Wymuś zmianę hasła przy pierwszym logowaniu
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-between">
+                            <a asp-action="Index" class="btn btn-outline-secondary">Anuluj</a>
+                            <button type="submit" class="btn btn-success px-4">Zapisz użytkownika</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        function togglePasswordFields() {
+            var isOtp = document.getElementById('otpSwitch').checked;
+            document.getElementById('customPasswordFields').style.display = isOtp ? 'none' : 'block';
+        }
+        document.addEventListener('DOMContentLoaded', togglePasswordFields);
+    </script>
+}

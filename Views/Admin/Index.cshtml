@@ -1,0 +1,99 @@
+﻿@model IEnumerable<Aplikacja_Cyber.Models.User>
+@{
+    var settings = (Aplikacja_Cyber.Models.SecuritySettings)ViewBag.Settings;
+}
+
+<div class="container mt-4">
+    <h2>Panel Administratora</h2>
+
+    @if (TempData["GeneratedPassword"] != null)
+    {
+        <div class="alert alert-info alert-dismissible fade show" role="alert">
+            Hasło jednorazowe dla <strong>@TempData["TargetUser"]</strong>:
+            <span class="badge bg-danger fs-6">@TempData["GeneratedPassword"]</span> (Ważne przez 8 godzin).
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    }
+
+    <!-- Konfiguracja polityk -->
+    <div class="card my-4">
+        <div class="card-header bg-light"><strong>Konfiguracja Polityki i Sesji</strong></div>
+        <div class="card-body">
+            <form asp-action="UpdateSettings" method="post" class="row g-3">
+                <div class="col-md-4">
+                    <div class="form-check mt-4">
+                        <input type="checkbox" name="EnforceCustomPolicy" value="true" class="form-check-input" id="policyCheck" @(settings.EnforceCustomPolicy ? "checked" : "") />
+                        <input type="hidden" name="EnforceCustomPolicy" value="false" />
+                        <label class="form-check-label" for="policyCheck">Wymuś politykę (min. 16 znaków, 8 unikalnych)</label>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Ważność hasła (dni):</label>
+                    <input type="number" name="PasswordExpirationDays" class="form-control" value="@settings.PasswordExpirationDays" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Czas bezczynności sesji (minuty):</label>
+                    <input type="number" name="SessionIdleTimeoutMinutes" class="form-control" value="@settings.SessionIdleTimeoutMinutes" />
+                </div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-outline-primary">Zapisz konfigurację</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Lista użytkowników -->
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4>Użytkownicy w systemie</h4>
+        <a asp-action="CreateUser" class="btn btn-success">+ Dodaj użytkownika</a>
+    </div>
+
+    <table class="table table-bordered table-striped">
+        <thead>
+            <tr>
+                <th>Login</th>
+                <th>Rola</th>
+                <th>Status</th>
+                <th>Wymuszona zmiana hasła</th>
+                <th>Akcje</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var user in Model)
+            {
+                <tr>
+                    <td>@user.Username @(user.Username == "ADMIN" ? "(Stałe konto)" : "")</td>
+                    <td>@user.Role.Name</td>
+                    <td>
+                        @if (user.IsBlocked)
+                        {
+                            <span class="badge bg-danger">Zablokowany</span>
+                        }
+                        else
+                        {
+
+                            <span class="badge bg-success">Aktywny</span>
+                        }
+                    </td>
+                    <td>@(user.MustChangePassword ? "TAK" : "NIE")</td>
+                    <td>
+                        <form asp-action="ResetPassword" asp-route-id="@user.Id" method="post" class="d-inline">
+                            <button type="submit" class="btn btn-sm btn-warning">Reset Hasła (OTP)</button>
+                        </form>
+                        @if (user.Username != "ADMIN")
+                        {
+                            <form asp-action="ToggleBlock" asp-route-id="@user.Id" method="post" class="d-inline">
+                                <button type="submit" class="btn btn-sm @(user.IsBlocked ? "btn-secondary" : "btn-outline-danger")">
+                                    @(user.IsBlocked ? "Odblokuj" : "Zablokuj")
+                                </button>
+                            </form>
+                            <form asp-action="Delete" asp-route-id="@user.Id" method="post" class="d-inline" onsubmit="return confirm('Czy na pewno usunąć użytkownika?');">
+                                <button type="submit" class="btn btn-sm btn-danger">Usuń</button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
