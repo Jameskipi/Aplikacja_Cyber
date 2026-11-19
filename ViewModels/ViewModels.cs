@@ -9,6 +9,9 @@ namespace Aplikacja_Cyber.ViewModels
 
         [Required, DataType(DataType.Password)]
         public string Password { get; set; } = string.Empty;
+
+        // Honeypot
+        public string? Email { get; set; }
     }
 
     public class FirstLoginChangePasswordViewModel

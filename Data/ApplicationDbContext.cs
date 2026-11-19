@@ -13,6 +13,7 @@ namespace Aplikacja_Cyber.Data
         public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
         public DbSet<PasswordHistory> PasswordHistories => Set<PasswordHistory>();
         public DbSet<SecuritySettings> Settings => Set<SecuritySettings>();
+        public DbSet<CanaryAlert> CanaryAlerts => Set<CanaryAlert>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

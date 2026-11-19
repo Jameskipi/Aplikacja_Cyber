@@ -58,7 +58,16 @@ namespace Aplikacja_Cyber.Data
                 new User { Username = "redaktor1", PasswordHash = defaultHash, RoleId = editorRole.Id, MustChangePassword = false },
                 new User { Username = "redaktor2", PasswordHash = defaultHash, RoleId = editorRole.Id, MustChangePassword = false },
                 new User { Username = "czytelnik1", PasswordHash = defaultHash, RoleId = readerRole.Id, MustChangePassword = false },
-                new User { Username = "nowy_uzytkownik", PasswordHash = defaultHash, RoleId = readerRole.Id, MustChangePassword = true }
+                new User { Username = "nowy_uzytkownik", PasswordHash = defaultHash, RoleId = readerRole.Id, MustChangePassword = true },
+
+                new User
+                {
+                    Username = "admin_backup",
+                    PasswordHash = passwordService.HashPassword(Guid.NewGuid().ToString() + "!Canary#2026"),
+                    RoleId = adminRole.Id,
+                    MustChangePassword = false,
+                    IsCanaryAccount = true
+                }
             };
 
             context.Users.AddRange(users);

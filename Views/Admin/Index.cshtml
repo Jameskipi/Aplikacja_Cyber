@@ -20,25 +20,76 @@
         <div class="card-header bg-light"><strong>Konfiguracja Polityki i Sesji</strong></div>
         <div class="card-body">
             <form asp-action="UpdateSettings" method="post" class="row g-3">
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <div class="form-check mt-4">
                         <input type="checkbox" name="EnforceCustomPolicy" value="true" class="form-check-input" id="policyCheck" @(settings.EnforceCustomPolicy ? "checked" : "") />
                         <input type="hidden" name="EnforceCustomPolicy" value="false" />
-                        <label class="form-check-label" for="policyCheck">Wymuś politykę (min. 16 znaków, 8 unikalnych)</label>
+                        <label class="form-check-label" for="policyCheck">Polityka (16 zn., 8 unikalnych)</label>
                     </div>
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <label class="form-label">Ważność hasła (dni):</label>
                     <input type="number" name="PasswordExpirationDays" class="form-control" value="@settings.PasswordExpirationDays" />
                 </div>
-                <div class="col-md-4">
-                    <label class="form-label">Czas bezczynności sesji (minuty):</label>
+                <div class="col-md-3">
+                    <label class="form-label">Bezczynność sesji (min):</label>
                     <input type="number" name="SessionIdleTimeoutMinutes" class="form-control" value="@settings.SessionIdleTimeoutMinutes" />
                 </div>
-                <div class="col-12">
-                    <button type="submit" class="btn btn-outline-primary">Zapisz konfigurację</button>
+                <div class="col-md-3">
+                    <label class="form-label">Limit błędnych logowań:</label>
+                    <input type="number" name="MaxFailedLoginAttempts" min="1" max="20" class="form-control" value="@settings.MaxFailedLoginAttempts" />
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- Alerty bezpieczeństwa -->
+    @{
+        var alerts = ViewBag.CanaryAlerts as List<Aplikacja_Cyber.Models.CanaryAlert> ?? new();
+    }
+
+    <div class="card border-danger my-4">
+        <div class="card-header bg-danger text-white d-flex justify-content-between align-items-center">
+            <strong>🚨 Alerty Bezpieczeństwa (Canarytokens): @alerts.Count</strong>
+            @if (alerts.Any())
+            {
+                <form asp-action="ClearAlerts" method="post" class="d-inline">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="btn btn-sm btn-light">Wyczyść historię alertów</button>
+                </form>
+            }
+        </div>
+        <div class="card-body">
+            @if (!alerts.Any())
+            {
+                <p class="text-muted mb-0">Brak naruszeń. Żaden token-pułapka nie został jeszcze uruchomiony.</p>
+            }
+            else
+            {
+                <table class="table table-sm table-bordered mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Czas (UTC)</th>
+                            <th>Typ tokena</th>
+                            <th>Identyfikator</th>
+                            <th>Adres IP</th>
+                            <th>Szczegóły zdarzenia</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var alert in alerts)
+                        {
+                            <tr>
+                                <td>@alert.TriggeredAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td><span class="badge bg-dark">@alert.TokenType</span></td>
+                                <td><code>@alert.TokenIdentifier</code></td>
+                                <td>@alert.AttackerIp</td>
+                                <td>@alert.Details</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
         </div>
     </div>
 
@@ -67,11 +118,17 @@
                     <td>
                         @if (user.IsBlocked)
                         {
-                            <span class="badge bg-danger">Zablokowany</span>
+                            <span class="badge bg-danger">Zablokowany (Admin)</span>
+                        }
+                        else if (user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > DateTime.UtcNow)
+                        {
+                            <span class="badge bg-warning text-dark">Blokada czasowa do @user.LockoutEndUtc.Value.ToLocalTime().ToString("HH:mm:ss")</span>
+                            <form asp-action="UnlockAccount" asp-route-id="@user.Id" method="post" class="d-inline ms-1">
+                                <button type="submit" class="btn btn-xs btn-outline-secondary py-0 px-1" style="font-size: 0.75rem;">Zdejmij</button>
+                            </form>
                         }
                         else
                         {
-
                             <span class="badge bg-success">Aktywny</span>
                         }
                     </td>

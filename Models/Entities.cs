@@ -18,6 +18,11 @@ namespace Aplikacja_Cyber.Models
         public Role Role { get; set; } = null!;
 
         public List<PasswordHistory> PasswordHistories { get; set; } = new();
+
+        public int FailedLoginAttempts { get; set; } = 0;
+        public DateTime? LockoutEndUtc { get; set; }
+
+        public bool IsCanaryAccount { get; set; } = false;
     }
 
     public class Role
@@ -59,5 +64,17 @@ namespace Aplikacja_Cyber.Models
         public bool EnforceCustomPolicy { get; set; } = true;
         public int PasswordExpirationDays { get; set; } = 90;
         public int SessionIdleTimeoutMinutes { get; set; } = 15;
+        public int MaxFailedLoginAttempts { get; set; } = 5;
+    }
+
+    public class CanaryAlert
+    {
+        public int Id { get; set; }
+        public string TokenType { get; set; } = string.Empty;
+        public string TokenIdentifier { get; set; } = string.Empty;
+        public string AttackerIp { get; set; } = string.Empty;
+        public string UserAgent { get; set; } = string.Empty;
+        public string Details { get; set; } = string.Empty;
+        public DateTime TriggeredAtUtc { get; set; } = DateTime.UtcNow;
     }
 }

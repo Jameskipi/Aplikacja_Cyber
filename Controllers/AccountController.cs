@@ -15,11 +15,19 @@ namespace Aplikacja_Cyber.Controllers
     {
         private readonly ApplicationDbContext _db;
         private readonly IPasswordService _passwordService;
+        private readonly ICaptchaService _captchaService;
+        private readonly IConfiguration _configuration;
 
-        public AccountController(ApplicationDbContext db, IPasswordService passwordService)
+        public AccountController(
+            ApplicationDbContext db,
+            IPasswordService passwordService,
+            ICaptchaService captchaService,
+            IConfiguration configuration)
         {
             _db = db;
             _passwordService = passwordService;
+            _captchaService = captchaService;
+            _configuration = configuration;
         }
 
         [HttpGet]
@@ -30,6 +38,7 @@ namespace Aplikacja_Cyber.Controllers
                 return RedirectToAction("Index", "Home");
             }
 
+            ViewBag.RecaptchaSiteKey = _configuration["Recaptcha:SiteKey"];
             return View();
         }
 
@@ -37,27 +46,116 @@ namespace Aplikacja_Cyber.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Login(LoginViewModel model)
         {
+            ViewBag.RecaptchaSiteKey = _configuration["Recaptcha:SiteKey"];
+
             if (!ModelState.IsValid) return View(model);
 
+            string? captchaToken = Request.Form["g-recaptcha-response"];
+            bool isCaptchaValid = await _captchaService.VerifyTokenAsync(captchaToken);
+
+            if (!isCaptchaValid)
+            {
+                ModelState.AddModelError(string.Empty, "Potwierdź, że nie jesteś robotem (wyzwanie CAPTCHA wygasło lub jest niepoprawne).");
+                return View(model);
+            }
+            if (!ModelState.IsValid) return View(model);
+
+            // Sprawdzenie Honeypot
+            if (!string.IsNullOrEmpty(model.Email))
+            {
+                ModelState.AddModelError(string.Empty, "Login lub hasło niepoprawne");
+                return View(model);
+            }
+
+            var settings = await _db.Settings.FirstAsync();
             var user = await _db.Users
                 .Include(u => u.Role)
                 .ThenInclude(r => r.RolePermissions)
                 .ThenInclude(rp => rp.Permission)
                 .SingleOrDefaultAsync(u => u.Username == model.Username);
 
-            bool isValid = user != null && _passwordService.VerifyPassword(model.Password, user.PasswordHash);
+            // Sprawdzenie, czy konto jest kontem-pułapką (Honey Account) i zapisanie alertu w bazie danych
+            if (user != null && user.IsCanaryAccount)
+            {
+                var alert = new CanaryAlert
+                {
+                    TokenType = "Konto-pułapka (Honey Account)",
+                    TokenIdentifier = user.Username,
+                    AttackerIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Nieznane IP",
+                    UserAgent = Request.Headers["User-Agent"].ToString(),
+                    Details = $"Próba logowania na konto-pułapkę przy użyciu hasła: '{model.Password}'",
+                    TriggeredAtUtc = DateTime.UtcNow
+                };
 
-            if (!isValid || user!.IsBlocked)
+                _db.CanaryAlerts.Add(alert);
+                await _db.SaveChangesAsync();
+
+                // Zwracamy standardowy komunikat
+                ModelState.AddModelError(string.Empty, "Login lub hasło niepoprawne");
+                return View(model);
+            }
+
+            // Sprawdzenie czy konto istnieje i czy jest zablokowane na stałe przez admina
+            if (user == null || user.IsBlocked)
             {
                 ModelState.AddModelError(string.Empty, "Login lub hasło niepoprawne");
                 return View(model);
             }
 
+            // Sprawdzenie aktywnej blokady czasowej (15 minut)
+            if (user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > DateTime.UtcNow)
+            {
+                var remaining = user.LockoutEndUtc.Value - DateTime.UtcNow;
+                int minutes = (int)Math.Ceiling(remaining.TotalMinutes);
+                int seconds = remaining.Seconds;
+
+                ViewBag.LockoutRemainingSeconds = (int)Math.Ceiling(remaining.TotalSeconds);
+                ModelState.AddModelError(string.Empty,
+                    $"Konto zostało tymczasowo zablokowane z powodu zbyt wielu błędnych prób. Spróbuj ponownie za: {remaining.Minutes} min {seconds} sek.");
+                return View(model);
+            }
+
+            // Jeśli blokada czasowa właśnie wygasła – wyzeruj licznik przed weryfikacją hasła
+            if (user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value <= DateTime.UtcNow)
+            {
+                user.LockoutEndUtc = null;
+                user.FailedLoginAttempts = 0;
+            }
+
+            // Weryfikacja hasła
+            bool isPasswordValid = _passwordService.VerifyPassword(model.Password, user.PasswordHash);
+
+            if (!isPasswordValid)
+            {
+                user.FailedLoginAttempts++;
+
+                if (user.FailedLoginAttempts >= settings.MaxFailedLoginAttempts)
+                {
+                    user.LockoutEndUtc = DateTime.UtcNow.AddMinutes(15);
+                    await _db.SaveChangesAsync();
+
+                    ViewBag.LockoutRemainingSeconds = 15 * 60;
+                    ModelState.AddModelError(string.Empty,
+                        "Przekroczono limit błędnych logowań. Konto zostało zablokowane na 15 minut (15 min 0 sek).");
+                    return View(model);
+                }
+
+                await _db.SaveChangesAsync();
+                ModelState.AddModelError(string.Empty, "Login lub hasło niepoprawne");
+                return View(model);
+            }
+
+            // Sprawdzenie wygaśnięcia hasła jednorazowego (OTP)
             if (user.IsOneTimePasswordActive && user.OneTimePasswordExpiresAt < DateTime.UtcNow)
             {
                 ModelState.AddModelError(string.Empty, "Login lub hasło niepoprawne");
                 return View(model);
             }
+
+            // Sukces logowania – reset licznika błędnych prób i blokady
+            user.FailedLoginAttempts = 0;
+            user.LockoutEndUtc = null;
+            await _db.SaveChangesAsync();
 
             var claims = new List<Claim>
             {
@@ -72,12 +170,10 @@ namespace Aplikacja_Cyber.Controllers
             }
 
             var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-            var settings = await _db.Settings.FirstAsync();
-
             var authProperties = new AuthenticationProperties
             {
-                IsPersistent = false,
-                ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(settings.SessionIdleTimeoutMinutes)
+                IsPersistent = true,
+                AllowRefresh = true
             };
 
             await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity), authProperties);
@@ -128,6 +224,7 @@ namespace Aplikacja_Cyber.Controllers
         [HttpGet]
         public IActionResult ChangePassword()
         {
+            ViewBag.RecaptchaSiteKey = _configuration["Recaptcha:SiteKey"];
             return View();
         }
 
@@ -136,21 +233,33 @@ namespace Aplikacja_Cyber.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ChangePassword(ChangePasswordViewModel model)
         {
+            ViewBag.RecaptchaSiteKey = _configuration["Recaptcha:SiteKey"];
+
             if (!ModelState.IsValid)
                 return View(model);
+
+            // Weryfikacja wyzwania reCAPTCHA v2 (jednorazowy token ważny 2 minuty)
+            string? captchaToken = Request.Form["g-recaptcha-response"];
+            bool isCaptchaValid = await _captchaService.VerifyTokenAsync(captchaToken);
+
+            if (!isCaptchaValid)
+            {
+                ModelState.AddModelError(string.Empty, "Potwierdź, że nie jesteś robotem (wyzwanie CAPTCHA wygasło lub jest niepoprawne).");
+                return View(model);
+            }
 
             int userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
             var user = await _db.Users.FindAsync(userId);
             var settings = await _db.Settings.FirstAsync();
 
-            // Sprawdzenie starego hasła
+            // Sprawdzenie dotychczasowego hasła
             if (!_passwordService.VerifyPassword(model.OldPassword, user!.PasswordHash))
             {
                 ModelState.AddModelError(string.Empty, "Podane dotychczasowe hasło jest niepoprawne.");
                 return View(model);
             }
 
-            // Weryfikacja nowego hasła 
+            // Walidacja nowego hasła (polityka NIST, historia haseł)
             var validation = _passwordService.ValidatePassword(model.NewPassword, user, settings);
             if (!validation.IsValid)
             {
@@ -158,7 +267,7 @@ namespace Aplikacja_Cyber.Controllers
                 return View(model);
             }
 
-            // Dodanie starego hasła do historii
+            // Zapis starego hasła do historii
             _db.PasswordHistories.Add(new PasswordHistory
             {
                 UserId = user.Id,
@@ -166,7 +275,7 @@ namespace Aplikacja_Cyber.Controllers
                 CreatedAt = DateTime.UtcNow
             });
 
-            // Nadanie nowego hasła
+            // Zapis nowego hasła
             user.PasswordHash = _passwordService.HashPassword(model.NewPassword);
             user.PasswordCreatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync();

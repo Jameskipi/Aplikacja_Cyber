@@ -25,7 +25,20 @@ namespace Aplikacja_Cyber.Controllers
         {
             var users = await _db.Users.Include(u => u.Role).ToListAsync();
             ViewBag.Settings = await _db.Settings.FirstAsync();
+            ViewBag.CanaryAlerts = await _db.CanaryAlerts
+                .OrderByDescending(a => a.TriggeredAtUtc)
+                .ToListAsync();
+
             return View(users);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ClearAlerts()
+        {
+            _db.CanaryAlerts.RemoveRange(_db.CanaryAlerts);
+            await _db.SaveChangesAsync();
+            return RedirectToAction(nameof(Index));
         }
 
         [HttpGet]
@@ -159,9 +172,25 @@ namespace Aplikacja_Cyber.Controllers
             settings.EnforceCustomPolicy = newSettings.EnforceCustomPolicy;
             settings.PasswordExpirationDays = newSettings.PasswordExpirationDays;
             settings.SessionIdleTimeoutMinutes = newSettings.SessionIdleTimeoutMinutes;
+            settings.MaxFailedLoginAttempts = newSettings.MaxFailedLoginAttempts < 1 ? 1 : newSettings.MaxFailedLoginAttempts;
 
             await _db.SaveChangesAsync();
             TempData["Success"] = "Ustawienia bezpieczeństwa zaktualizowane.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> UnlockAccount(int id)
+        {
+            var user = await _db.Users.FindAsync(id);
+            if (user != null)
+            {
+                user.FailedLoginAttempts = 0;
+                user.LockoutEndUtc = null;
+                await _db.SaveChangesAsync();
+                TempData["Success"] = $"Blokada czasowa dla użytkownika {user.Username} została zdjęta.";
+            }
             return RedirectToAction(nameof(Index));
         }
     }

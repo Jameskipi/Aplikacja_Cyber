@@ -12,6 +12,9 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 
 builder.Services.AddScoped<IPasswordService, PasswordService>();
 
+// Rejestracja serwisu Google reCAPTCHA
+builder.Services.AddHttpClient<ICaptchaService, GoogleRecaptchaService>();
+
 // Uwierzytelnianie ciasteczkami z automatycznym wygaszaniem sesji po bezczynności
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -79,6 +82,31 @@ app.Use(async (context, next) =>
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Fałszywy plik AWS 
+app.MapGet("/backup/aws-credentials.json", async (HttpContext context, ApplicationDbContext db) =>
+{
+    var alert = new Aplikacja_Cyber.Models.CanaryAlert
+    {
+        TokenType = "Dokument / Klucze AWS",
+        TokenIdentifier = "/backup/aws-credentials.json",
+        AttackerIp = context.Connection.RemoteIpAddress?.ToString() ?? "Nieznane IP",
+        UserAgent = context.Request.Headers["User-Agent"].ToString(),
+        Details = "Pobrano lub otwarto fałszywy plik zawierający przynętę kluczy AWS.",
+        TriggeredAtUtc = DateTime.UtcNow
+    };
+
+    db.CanaryAlerts.Add(alert);
+    await db.SaveChangesAsync();
+
+    context.Response.ContentType = "application/json";
+    return Results.Ok(new
+    {
+        aws_access_key_id = "AKIAIOSFODNN7EXAMPLE_TRAP",
+        aws_secret_access_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY_TRAP",
+        region = "eu-central-1"
+    });
+});
 
 app.MapControllerRoute(
     name: "default",

@@ -5,6 +5,14 @@
         <div class="card shadow-sm">
             <div class="card-header bg-primary text-white">Logowanie</div>
             <div class="card-body">
+                @if (ViewBag.LockoutRemainingSeconds != null)
+                {
+                    <div class="alert alert-danger text-center" id="lockoutBanner">
+                        <strong>Konto tymczasowo zablokowane!</strong><br />
+                        Pozostały czas blokady: <span id="lockoutCountdown" class="fw-bold fs-5">--:--</span>
+                    </div>
+                }
+
                 <form asp-action="Login" method="post">
                     <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
 
@@ -18,9 +26,48 @@
                         <input asp-for="Password" type="password" class="form-control" autocomplete="current-password" />
                     </div>
 
+                    <div style="position: absolute; left: -9999px; top: -9999px;" aria-hidden="true">
+                        <label for="Email">Adres e-mail</label>
+                        <input asp-for="Email" type="text" tabindex="-1" autocomplete="off" />
+                    </div>
+
+                    <div class="mb-3 d-flex justify-content-center">
+                        <div class="g-recaptcha" data-sitekey="@ViewBag.RecaptchaSiteKey"></div>
+                    </div>
+
                     <button type="submit" class="btn btn-primary w-100">Zaloguj się</button>
                 </form>
             </div>
         </div>
     </div>
 </div>
+
+<script src="https://www.google.com/recaptcha/api.js" async defer></script>
+
+@if (ViewBag.LockoutRemainingSeconds != null)
+{
+    <script>
+        (function() {
+            let secondsLeft = @ViewBag.LockoutRemainingSeconds;
+            const display = document.getElementById("lockoutCountdown");
+            const banner = document.getElementById("lockoutBanner");
+
+            function updateCountdown() {
+                if (secondsLeft <= 0) {
+                    banner.classList.remove("alert-danger");
+                    banner.classList.add("alert-success");
+                    banner.innerHTML = "<strong>Blokada minęła!</strong> Możesz spróbować zalogować się ponownie.";
+                    return;
+                }
+
+                const mins = Math.floor(secondsLeft / 60);
+                const secs = secondsLeft % 60;
+                display.textContent = String(mins).padStart(2, '0') + ":" + String(secs).padStart(2, '0');
+                secondsLeft--;
+            }
+
+            updateCountdown();
+            setInterval(updateCountdown, 1000);
+        })();
+    </script>
+}
