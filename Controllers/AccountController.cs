@@ -17,17 +17,23 @@ namespace Aplikacja_Cyber.Controllers
         private readonly IPasswordService _passwordService;
         private readonly ICaptchaService _captchaService;
         private readonly IConfiguration _configuration;
+        private readonly IAuditService _auditService;
+        private readonly IAlertService _alertService;
 
         public AccountController(
             ApplicationDbContext db,
             IPasswordService passwordService,
             ICaptchaService captchaService,
-            IConfiguration configuration)
+            IConfiguration configuration,
+            IAuditService auditService,
+            IAlertService alertService)
         {
             _db = db;
             _passwordService = passwordService;
             _captchaService = captchaService;
             _configuration = configuration;
+            _auditService = auditService;
+            _alertService = alertService;
         }
 
         [HttpGet]
@@ -55,6 +61,7 @@ namespace Aplikacja_Cyber.Controllers
 
             if (!isCaptchaValid)
             {
+                await _auditService.LogAsync(model.Username, "Logowanie (CAPTCHA)", "Nieudana weryfikacja wyzwania reCAPTCHA.", false);
                 ModelState.AddModelError(string.Empty, "Potwierdź, że nie jesteś robotem (wyzwanie CAPTCHA wygasło lub jest niepoprawne).");
                 return View(model);
             }
@@ -63,6 +70,7 @@ namespace Aplikacja_Cyber.Controllers
             // Sprawdzenie Honeypot
             if (!string.IsNullOrEmpty(model.Email))
             {
+                await _auditService.LogAsync(model.Username, "Logowanie (Honeypot)", "Wypełniono ukryte pole pułapki Email – wykryto bota.", false);
                 ModelState.AddModelError(string.Empty, "Login lub hasło niepoprawne");
                 return View(model);
             }
@@ -77,6 +85,8 @@ namespace Aplikacja_Cyber.Controllers
             // Sprawdzenie, czy konto jest kontem-pułapką (Honey Account) i zapisanie alertu w bazie danych
             if (user != null && user.IsCanaryAccount)
             {
+                await _auditService.LogAsync(user.Username, "Konto-pułapka (Canarytoken)", "Próba logowania na konto-pułapkę.", false);
+
                 var alert = new CanaryAlert
                 {
                     TokenType = "Konto-pułapka (Honey Account)",
@@ -98,6 +108,8 @@ namespace Aplikacja_Cyber.Controllers
             // Sprawdzenie czy konto istnieje i czy jest zablokowane na stałe przez admina
             if (user == null || user.IsBlocked)
             {
+                string reason = user == null ? "Nieistniejący login." : "Konto zablokowane przez administratora.";
+                await _auditService.LogAsync(model.Username, "Nieudane logowanie", reason, false);
                 ModelState.AddModelError(string.Empty, "Login lub hasło niepoprawne");
                 return View(model);
             }
@@ -105,6 +117,8 @@ namespace Aplikacja_Cyber.Controllers
             // Sprawdzenie aktywnej blokady czasowej (15 minut)
             if (user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > DateTime.UtcNow)
             {
+                await _auditService.LogAsync(user.Username, "Nieudane logowanie", "Próba logowania w trakcie aktywnej blokady czasowej.", false);
+
                 var remaining = user.LockoutEndUtc.Value - DateTime.UtcNow;
                 int minutes = (int)Math.Ceiling(remaining.TotalMinutes);
                 int seconds = remaining.Seconds;
@@ -134,6 +148,8 @@ namespace Aplikacja_Cyber.Controllers
                     user.LockoutEndUtc = DateTime.UtcNow.AddMinutes(15);
                     await _db.SaveChangesAsync();
 
+                    await _auditService.LogAsync(user.Username, "Blokada konta", $"Przekroczono limit ({settings.MaxFailedLoginAttempts}) błędnych prób. Konto zablokowane na 15 min.", false);
+
                     ViewBag.LockoutRemainingSeconds = 15 * 60;
                     ModelState.AddModelError(string.Empty,
                         "Przekroczono limit błędnych logowań. Konto zostało zablokowane na 15 minut (15 min 0 sek).");
@@ -141,6 +157,8 @@ namespace Aplikacja_Cyber.Controllers
                 }
 
                 await _db.SaveChangesAsync();
+                await _auditService.LogAsync(user.Username, "Nieudane logowanie", $"Podano niepoprawne hasło (próba {user.FailedLoginAttempts}/{settings.MaxFailedLoginAttempts}).", false);
+                await _alertService.CheckBruteForceRuleAsync(user.Username);
                 ModelState.AddModelError(string.Empty, "Login lub hasło niepoprawne");
                 return View(model);
             }
@@ -178,6 +196,8 @@ namespace Aplikacja_Cyber.Controllers
 
             await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity), authProperties);
 
+            await _auditService.LogAsync(user.Username, "Logowanie", "Pomyślne zalogowanie do systemu.", true);
+
             if (user.MustChangePassword)
             {
                 return RedirectToAction("FirstLoginChangePassword");
@@ -204,6 +224,7 @@ namespace Aplikacja_Cyber.Controllers
             var validation = _passwordService.ValidatePassword(model.NewPassword, user!, settings);
             if (!validation.IsValid)
             {
+                await _auditService.LogAsync(user.Username, "Pierwsza zmiana hasła", $"Odrzucono nowe hasło: {validation.ErrorMessage}", false);
                 ModelState.AddModelError(string.Empty, validation.ErrorMessage!);
                 return View(model);
             }
@@ -215,6 +236,8 @@ namespace Aplikacja_Cyber.Controllers
             user.IsOneTimePasswordActive = false;
             user.OneTimePasswordExpiresAt = null;
             user.PasswordCreatedAt = DateTime.UtcNow;
+
+            await _auditService.LogAsync(user.Username, "Pierwsza zmiana hasła", "Pomyślnie zmieniono hasło użytkownika.", true);
 
             await _db.SaveChangesAsync();
             return RedirectToAction("Index", "Home");
@@ -242,19 +265,21 @@ namespace Aplikacja_Cyber.Controllers
             string? captchaToken = Request.Form["g-recaptcha-response"];
             bool isCaptchaValid = await _captchaService.VerifyTokenAsync(captchaToken);
 
-            if (!isCaptchaValid)
-            {
-                ModelState.AddModelError(string.Empty, "Potwierdź, że nie jesteś robotem (wyzwanie CAPTCHA wygasło lub jest niepoprawne).");
-                return View(model);
-            }
-
             int userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
             var user = await _db.Users.FindAsync(userId);
             var settings = await _db.Settings.FirstAsync();
 
+            if (!isCaptchaValid)
+            {
+                await _auditService.LogAsync(user.Username, "Zmiana hasła", "Nieudany test Captcha.", false);
+                ModelState.AddModelError(string.Empty, "Potwierdź, że nie jesteś robotem (wyzwanie CAPTCHA wygasło lub jest niepoprawne).");
+                return View(model);
+            }
+
             // Sprawdzenie dotychczasowego hasła
             if (!_passwordService.VerifyPassword(model.OldPassword, user!.PasswordHash))
             {
+                await _auditService.LogAsync(user.Username, "Zmiana hasła", "Nieudana próba zmiany hasła – podano błędne stare hasło.", false);
                 ModelState.AddModelError(string.Empty, "Podane dotychczasowe hasło jest niepoprawne.");
                 return View(model);
             }
@@ -263,6 +288,7 @@ namespace Aplikacja_Cyber.Controllers
             var validation = _passwordService.ValidatePassword(model.NewPassword, user, settings);
             if (!validation.IsValid)
             {
+                await _auditService.LogAsync(user.Username, "Zmiana hasła", $"Odrzucono nowe hasło: {validation.ErrorMessage}", false);
                 ModelState.AddModelError(string.Empty, validation.ErrorMessage!);
                 return View(model);
             }
@@ -280,6 +306,8 @@ namespace Aplikacja_Cyber.Controllers
             user.PasswordCreatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync();
 
+            await _auditService.LogAsync(user.Username, "Zmiana hasła", "Pomyślnie zmieniono hasło użytkownika.", true);
+
             TempData["Success"] = "Hasło zostało pomyślnie zmienione.";
             return RedirectToAction("Index", "Home");
         }
@@ -288,10 +316,17 @@ namespace Aplikacja_Cyber.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Logout()
         {
+            string username = User.Identity?.Name ?? "Nieznany";
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            await _auditService.LogAsync(username, "Wylogowanie", "Ręczne wylogowanie użytkownika z sesji.", true);
             return RedirectToAction("Login");
         }
 
-        public IActionResult AccessDenied() => View();
+        public async Task<IActionResult> AccessDenied()
+        {
+            string username = User.Identity?.Name ?? "Anonim";
+            await _auditService.LogAsync(username, "Odmowa dostępu", "Próba uzyskania dostępu do zasobu bez wymaganych uprawnień (403).", false);
+            return View();
+        }
     }
 }

@@ -77,4 +77,22 @@ namespace Aplikacja_Cyber.Models
         public string Details { get; set; } = string.Empty;
         public DateTime TriggeredAtUtc { get; set; } = DateTime.UtcNow;
     }
+
+    public class AuditLog
+    {
+        public int Id { get; set; }
+        public string Username { get; set; } = string.Empty;
+        public DateTime TimestampUtc { get; set; } = DateTime.UtcNow;
+        public string IpAddress { get; set; } = string.Empty;
+        public string Action { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public bool IsSuccess { get; set; }
+    }
+
+    public class AuditLogHash
+    {
+        public int Id { get; set; }
+        public int AuditLogId { get; set; }
+        public string Sha512Hash { get; set; } = string.Empty; 
+    }
 }

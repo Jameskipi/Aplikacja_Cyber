@@ -44,6 +44,12 @@
                                 <a class="nav-link text-danger font-weight-bold" asp-controller="Admin" asp-action="Index">Panel Administratora</a>
                             </li>
                         }
+                        @if (User.IsInRole("Administrator") || User.IsInRole("Audytor"))
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link text-danger font-weight-bold" asp-controller="Admin" asp-action="AuditLogs">Dziennik zdarzeń</a>
+                            </li>
+                        }
                     </ul>
 
                     <!-- Menu logowania / wylogowania po prawej stronie -->

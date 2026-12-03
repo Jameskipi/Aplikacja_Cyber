@@ -15,6 +15,13 @@ builder.Services.AddScoped<IPasswordService, PasswordService>();
 // Rejestracja serwisu Google reCAPTCHA
 builder.Services.AddHttpClient<ICaptchaService, GoogleRecaptchaService>();
 
+// Rejestracja serwisu audytu
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IAuditService, AuditService>();
+
+// Rejestracja serwisu alertów bezpieczeństwa
+builder.Services.AddScoped<IAlertService, AlertService>();
+
 // Uwierzytelnianie ciasteczkami z automatycznym wygaszaniem sesji po bezczynności
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>

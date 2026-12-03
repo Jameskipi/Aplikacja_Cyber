@@ -1,0 +1,163 @@
+﻿@model IEnumerable<Aplikacja_Cyber.Models.AuditLog>
+
+@{
+    ViewData["Title"] = "Przeglądarka dziennika zdarzeń";
+    var actionTypes = ViewBag.ActionTypes as List<string> ?? new List<string>();
+
+    @if (TempData["IntegrityIsIntact"] != null)
+    {
+        bool isIntact = (bool)TempData["IntegrityIsIntact"]!;
+        int checkedCount = (int)TempData["IntegrityCheckedCount"]!;
+        var detailsJson = TempData["IntegrityDetails"] as string ?? "[]";
+        var tamperedList = System.Text.Json.JsonSerializer.Deserialize<List<string>>(detailsJson) ?? new List<string>();
+
+        if (isIntact)
+        {
+            <div class="alert alert-success shadow-sm">
+                <strong>Dziennik nienaruszony!</strong> Zweryfikowano poprawnie wszystkie wpisy (@checkedCount rekordów) względem skrótów SHA-512.
+            </div>
+        }
+        else
+        {
+            <div class="alert alert-danger shadow-sm">
+                <strong>WYKRYTO INGERENCJĘ W DZIENNIKU ZDARZEŃ!</strong>
+                <ul class="mb-0 mt-2">
+                    @foreach (var item in tamperedList)
+                    {
+                        <li>@item</li>
+                    }
+                </ul>
+            </div>
+        }
+    }
+}
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h2 class="mb-0">Przeglądarka dziennika zdarzeń</h2>
+            @if (User.IsInRole("Audytor"))
+            {
+                <span class="badge bg-info text-dark mt-1">Tryb Audytora: Dostęp tylko do odczytu i eksportu</span>
+            }
+        </div>
+
+        <div class="d-flex gap-2">
+            <!-- Eksport z zachowaniem aktualnych filtrów -->
+            <a asp-action="ExportAuditLogs"
+               asp-route-searchUser="@ViewBag.SearchUser"
+               asp-route-dateFrom="@ViewBag.DateFrom"
+               asp-route-dateTo="@ViewBag.DateTo"
+               asp-route-actionType="@ViewBag.ActionType"
+               class="btn btn-success">
+                Eksportuj do CSV
+            </a>
+
+            @if (User.IsInRole("Administrator"))
+            {
+                <form asp-action="VerifyLogsIntegrity" method="post" class="d-inline">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="btn btn-warning">Sprawdź integralność (SHA-512)</button>
+                </form>
+                <a asp-action="Index" class="btn btn-outline-secondary">Panel Admina</a>
+            }
+        </div>
+    </div>
+
+    <!-- Formularz filtrowania (GET) -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-light fw-bold">Filtrowanie zdarzeń</div>
+        <div class="card-body">
+            <form method="get" asp-action="AuditLogs" class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label">Użytkownik</label>
+                    <input type="text" name="searchUser" value="@ViewBag.SearchUser" class="form-control" placeholder="np. ADMIN, czytelnik1..." />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Typ zdarzenia</label>
+                    <select name="actionType" class="form-select">
+                        <option value="">-- Wszystkie typy --</option>
+                        @foreach (var type in actionTypes)
+                        {
+                            if (ViewBag.ActionType == type)
+                            {
+                                <option value="@type" selected>@type</option>
+                            }
+                            else
+                            {
+                                <option value="@type">@type</option>
+                            }
+                        }
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Data od</label>
+                    <input type="date" name="dateFrom" value="@ViewBag.DateFrom" class="form-control" />
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Data do</label>
+                    <input type="date" name="dateTo" value="@ViewBag.DateTo" class="form-control" />
+                </div>
+
+                <div class="col-md-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary w-100">Filtruj</button>
+                    <a asp-action="AuditLogs" class="btn btn-outline-secondary">Wyczyść filtry</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Tabela zdarzeń -->
+    <div class="card shadow-sm">
+        <div class="card-body p-0">
+            @if (!Model.Any())
+            {
+                <div class="p-4 text-center text-muted">
+                    Brak zdarzeń spełniających wybrane kryteria filtrowania.
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-striped table-hover table-bordered mb-0">
+                        <thead class="table-dark">
+                            <tr>
+                                <th>Data i czas (UTC)</th>
+                                <th>Użytkownik</th>
+                                <th>Adres IP</th>
+                                <th>Typ zdarzenia</th>
+                                <th>Opis zdarzenia</th>
+                                <th>Wynik</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in Model)
+                            {
+                                <tr>
+                                    <td class="text-nowrap">@item.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                    <td><strong>@item.Username</strong></td>
+                                    <td><code>@item.IpAddress</code></td>
+                                    <td>@item.Action</td>
+                                    <td>@item.Description</td>
+                                    <td>
+                                        @if (item.IsSuccess)
+                                        {
+                                            <span class="badge bg-success">Sukces</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-danger">Błąd</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+</div>

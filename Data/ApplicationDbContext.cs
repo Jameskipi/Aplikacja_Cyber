@@ -14,6 +14,8 @@ namespace Aplikacja_Cyber.Data
         public DbSet<PasswordHistory> PasswordHistories => Set<PasswordHistory>();
         public DbSet<SecuritySettings> Settings => Set<SecuritySettings>();
         public DbSet<CanaryAlert> CanaryAlerts => Set<CanaryAlert>();
+        public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+        public DbSet<AuditLogHash> AuditLogHashes => Set<AuditLogHash>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
